@@ -1,0 +1,92 @@
+
+name: Build YouTube Manager AI
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Install Android SDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Extract Android project
+        run: |
+          unzip YouTubeManagerAI_Phone_Build.zip -d source
+
+      - name: Fix Java and Kotlin versions
+        working-directory: source/YouTubeManagerAI
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path("app/build.gradle.kts")
+          s = p.read_text()
+
+          java_config = """
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          """
+
+          if "compileOptions" in s:
+              s = re.sub(
+                  r'compileOptions\s*\{.*?\}',
+                  java_config.split("kotlinOptions")[0].strip(),
+                  s,
+                  count=1,
+                  flags=re.S
+              )
+          else:
+              s = s.replace("    buildFeatures", java_config + "\n\n    buildFeatures", 1)
+
+          if "kotlinOptions" not in s:
+              s = s.replace(
+                  "    buildFeatures",
+                  '    kotlinOptions { jvmTarget = "17" }\n\n    buildFeatures',
+                  1
+              )
+
+          p.write_text(s)
+          print("Java and Kotlin targets set to 17")
+          PY
+
+      - name: Build APK
+        working-directory: source/YouTubeManagerAI
+        run: gradle :app:assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: YouTube-Manager-AI
+          path: source/YouTubeManagerAI/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+          
